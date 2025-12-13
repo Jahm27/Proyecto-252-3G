@@ -61,6 +61,46 @@ void Game::spawnFloatingText(const std::string &s, sf::Vector2f pos)
     mFloating.push_back(ft);
 }
 
+// =================== MUSICA ===================
+void Game::initMusic()
+{
+    // OJO: crea la carpeta assets/audio/ y mete bgm.ogg
+    // Si usas WAV: cambia a "assets/audio/bgm.wav"
+    if (!mBgm.openFromFile("assets/audio/bgm.ogg"))
+    {
+        std::cerr << "ERROR cargando musica assets/audio/bgm.ogg\n";
+        mMusicLoaded = false;
+        return;
+    }
+
+    mMusicLoaded = true;
+    mBgm.setLoop(true);
+    mBgm.setVolume(mBgmVolumePlaying);
+    mBgm.play();
+}
+
+void Game::updateMusicState()
+{
+    if (!mMusicLoaded)
+        return;
+
+    // Si quieres que en GameOver baje el volumen (o lo pauses), aquí
+    if (mGameOver)
+    {
+        mBgm.setVolume(mBgmVolumeGameOver);
+        // Alternativa: pausar
+        // if (mBgm.getStatus() == sf::Music::Playing) mBgm.pause();
+    }
+    else
+    {
+        mBgm.setVolume(mBgmVolumePlaying);
+        // Alternativa: reanudar si estaba pausado
+        if (mBgm.getStatus() != sf::Music::Playing)
+            mBgm.play();
+    }
+}
+// ==============================================
+
 Game::Game()
     : mWindow(sf::VideoMode(800, 600), "BurgerTime Clone")
 {
@@ -76,6 +116,7 @@ Game::Game()
     mHud.setFillColor(sf::Color::White);
     mHud.setPosition(10.f, 10.f);
     mHud.setString("SCORE: 0");
+
     mGameOverText.setFont(mFont);
     mGameOverText.setCharacterSize(48);
     mGameOverText.setFillColor(sf::Color::Red);
@@ -88,6 +129,7 @@ Game::Game()
     {
         std::cerr << "ERROR cargando player.png\n";
     }
+
     mPlayer.setPosition({6.f * Level::TILE, 2.f * Level::TILE});
     mSpawnPos = {6.f * Level::TILE, 2.f * Level::TILE};
     mPlayer.setPosition(mSpawnPos);
@@ -135,7 +177,6 @@ Game::Game()
             }
 
             // 2) POP visual (+100 flotante)
-
             std::cout << "POP!\n";
             sf::FloatRect pb2 = mPlayer.getBounds();
             sf::Vector2f popPos(pb2.left + pb2.width * 0.5f, pb2.top + 10.f);
@@ -172,6 +213,9 @@ Game::Game()
     mScore = 0;
 
     mHud.setString("SCORE: 0   LIVES: " + std::to_string(mLives));
+
+    // ====== INICIAR MUSICA ======
+    initMusic();
 }
 
 void Game::run()
@@ -198,6 +242,9 @@ void Game::processEvents()
 
 void Game::update(sf::Time dt)
 {
+    // Mantener música “coherente” con el estado
+    updateMusicState();
+
     if (mGameOver)
     {
         // reiniciar con R
@@ -279,13 +326,13 @@ void Game::render()
     for (auto &ing : mIngredients)
         ing.draw(mWindow);
 
+    // DIBUJA PLAYER UNA SOLA VEZ (con parpadeo si invuln)
     if (!mInvuln)
     {
         mPlayer.draw(mWindow);
     }
     else
     {
-        // parpadeo: dibuja 1 frame sí, 1 frame no
         static bool blink = false;
         blink = !blink;
         if (blink)
@@ -295,7 +342,6 @@ void Game::render()
     for (auto &e : mEnemies)
         e.draw(mWindow);
 
-    mPlayer.draw(mWindow);
     for (auto &ft : mFloating)
         mWindow.draw(ft.text);
 
@@ -376,4 +422,7 @@ void Game::resetGame()
 
     for (auto &ing : mIngredients)
         ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
+
+    // Música normal otra vez
+    updateMusicState();
 }

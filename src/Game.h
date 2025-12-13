@@ -1,5 +1,6 @@
 #pragma once
 #include <SFML/Graphics.hpp>
+#include <SFML/Audio.hpp>   // <-- MUSICA
 #include <vector>
 #include <random>
 
@@ -7,7 +8,6 @@
 #include "Player.h"
 #include "Ingredient.h"
 #include "Enemy.h"
-
 
 class Game
 {
@@ -20,8 +20,13 @@ private:
     void update(sf::Time dt);
     void render();
 
+    // Música
+    void initMusic();
+    void updateMusicState(); // por si quieres bajar volumen en GameOver, etc.
+
     // 👇 DECLARACIÓN CORRECTA
     sf::Vector2i randomSpawnSpot(int tilesWide, int avoidTx, int avoidTy);
+
     sf::Font mFont;
     sf::Text mHud;
     int mScore = 0;
@@ -35,8 +40,8 @@ private:
     };
 
     std::vector<FloatingText> mFloating; // textos flotantes
-
     void spawnFloatingText(const std::string &s, sf::Vector2f pos);
+
     // --- LIVES / RESPAWN ---
     int mLives = 3;
     bool mInvuln = false;
@@ -64,4 +69,10 @@ private:
 
     // 👇 RNG DEFINIDO
     std::mt19937 mRng;
+
+    // ============ MUSICA ============
+    sf::Music mBgm;
+    bool mMusicLoaded = false;
+    float mBgmVolumePlaying = 35.f;
+    float mBgmVolumeGameOver = 18.f;
 };
