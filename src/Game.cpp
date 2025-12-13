@@ -1,6 +1,7 @@
 #include "Game.h"
 #include <iostream>
 #include <random>
+#include <algorithm>
 
 sf::Vector2i Game::randomSpawnSpot(int tilesWide, int avoidTx, int avoidTy)
 {
@@ -37,6 +38,27 @@ sf::Vector2i Game::randomSpawnSpot(int tilesWide, int avoidTx, int avoidTy)
     // fallback: spawnea seguro en una plataforma conocida
     return {1, 2};
 }
+void Game::spawnFloatingText(const std::string &s, sf::Vector2f pos)
+{
+    FloatingText ft;
+    ft.life = 0.8f;
+    ft.maxLife = 0.8f;
+    ft.vel = {0.f, -70.f};
+
+    ft.text.setFont(mFont);
+    ft.text.setCharacterSize(28);              // MÁS grande
+    ft.text.setFillColor(sf::Color::Yellow);   // MÁS visible
+    ft.text.setOutlineColor(sf::Color::Black); // borde para contraste
+    ft.text.setOutlineThickness(2.f);
+    ft.text.setString(s);
+
+    sf::FloatRect r = ft.text.getLocalBounds();
+    ft.text.setOrigin(r.left + r.width * 0.5f, r.top + r.height * 0.5f);
+
+    ft.text.setPosition(pos);
+
+    mFloating.push_back(ft);
+}
 
 Game::Game()
     : mWindow(sf::VideoMode(800, 600), "BurgerTime Clone")
@@ -53,12 +75,21 @@ Game::Game()
     mHud.setFillColor(sf::Color::White);
     mHud.setPosition(10.f, 10.f);
     mHud.setString("SCORE: 0");
+    mGameOverText.setFont(mFont);
+    mGameOverText.setCharacterSize(48);
+    mGameOverText.setFillColor(sf::Color::Red);
+    mGameOverText.setString("GAME OVER\nPress R");
+    sf::FloatRect r = mGameOverText.getLocalBounds();
+    mGameOverText.setOrigin(r.left + r.width * 0.5f, r.top + r.height * 0.5f);
+    mGameOverText.setPosition(400.f, 300.f); // centro de 800x600
 
     if (!mPlayer.loadFromFile("assets/textures/player.png"))
     {
         std::cerr << "ERROR cargando player.png\n";
     }
     mPlayer.setPosition({6.f * Level::TILE, 2.f * Level::TILE});
+    mSpawnPos = {6.f * Level::TILE, 2.f * Level::TILE};
+    mPlayer.setPosition(mSpawnPos);
 
     // --- INGREDIENTES ---
     if (!mIngredientTex.loadFromFile("assets/textures/ingredient.png"))
@@ -89,12 +120,47 @@ Game::Game()
     {
         if (ing.tryPopAt(ptx, pty))
         {
+            // 1) Score
             mScore += 100;
-            mHud.setString("SCORE: " + std::to_string(mScore));
+            if (ing.tryPopAt(ptx, pty))
+            {
+                mScore += 100;
 
+                mHud.setString(
+                    "SCORE: " + std::to_string(mScore) +
+                    "   LIVES: " + std::to_string(mLives));
+
+                ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
+            }
+
+            // 2) POP visual (+100 flotante)
+
+            std::cout << "POP!\n";
+            sf::FloatRect pb2 = mPlayer.getBounds();
+            sf::Vector2f popPos(pb2.left + pb2.width * 0.5f, pb2.top + 10.f);
+            spawnFloatingText("+100", popPos);
+
+            // 3) Respawn del ingrediente
             ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
         }
     }
+    mEnemies.clear();
+    mEnemies.emplace_back();
+    mEnemies.emplace_back();
+
+    if (!mEnemies[0].loadFromFile("assets/textures/enemy1.png"))
+        std::cerr << "ERROR cargando enemy.png\n";
+    if (!mEnemies[1].loadFromFile("assets/textures/enemy2.png"))
+        std::cerr << "ERROR cargando enemy.png\n";
+
+    // ponlos en plataformas (usa filas de plataforma)
+    mEnemies[0].setPosition({4.f * Level::TILE, 5.f * Level::TILE});
+    mEnemies[1].setPosition({16.f * Level::TILE, 11.f * Level::TILE});
+
+    mLives = 3;
+    mScore = 0;
+
+    mHud.setString("SCORE: 0   LIVES: " + std::to_string(mLives));
 }
 
 void Game::run()
@@ -121,9 +187,19 @@ void Game::processEvents()
 
 void Game::update(sf::Time dt)
 {
+    if (mGameOver)
+    {
+        // reiniciar con R
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::R))
+            resetGame();
+
+        return; // no actualizar player/ingredientes
+    }
+
     mPlayer.handleInput();
     mPlayer.update(dt, mLevel);
     mPlayer.clampToWindow(mWindow);
+    updateInvuln(dt);
 
     // --- PLAYER FOOT TILE ---
     sf::FloatRect pb = mPlayer.getBounds();
@@ -131,6 +207,16 @@ void Game::update(sf::Time dt)
 
     int ptx = int(foot.x) / Level::TILE;
     int pty = int(foot.y + 1.f) / Level::TILE;
+
+    // --- ENEMIES ---
+    for (auto &e : mEnemies)
+    {
+        e.update(dt, mLevel);
+
+        // colisión con player
+        if (e.getBounds().intersects(mPlayer.getBounds()))
+            killPlayer();
+    }
 
     // --- POP + RESPAWN ---
     for (auto &ing : mIngredients)
@@ -140,10 +226,36 @@ void Game::update(sf::Time dt)
         if (ing.tryPopAt(ptx, pty))
         {
             mScore += 100;
-            mHud.setString("SCORE: " + std::to_string(mScore));
+            mHud.setString(
+                "SCORE: " + std::to_string(mScore) +
+                "   LIVES: " + std::to_string(mLives));
+
             ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
         }
     }
+    // --- UPDATE FLOATING TEXTS ---
+    float ds = dt.asSeconds();
+    for (auto &ft : mFloating)
+    {
+        ft.life -= ds;
+        ft.text.move(ft.vel * ds);
+
+        // Fade out
+        float t = (ft.life <= 0.f) ? 0.f : (ft.life / ft.maxLife);
+        sf::Color c = ft.text.getFillColor();
+        c.a = static_cast<sf::Uint8>(255.f * t);
+        ft.text.setFillColor(c);
+    }
+
+    // borrar los que ya murieron
+    mFloating.erase(
+        std::remove_if(mFloating.begin(), mFloating.end(),
+                       [](const FloatingText &ft)
+                       { return ft.life <= 0.f; }),
+        mFloating.end());
+
+    if (sf::Keyboard::isKeyPressed(sf::Keyboard::K))
+        killPlayer();
 }
 
 void Game::render()
@@ -155,8 +267,99 @@ void Game::render()
     for (auto &ing : mIngredients)
         ing.draw(mWindow);
 
+    if (!mInvuln)
+    {
+        mPlayer.draw(mWindow);
+    }
+    else
+    {
+        // parpadeo: dibuja 1 frame sí, 1 frame no
+        static bool blink = false;
+        blink = !blink;
+        if (blink)
+            mPlayer.draw(mWindow);
+    }
+
+    for (auto& e : mEnemies)
+    e.draw(mWindow);
+
     mPlayer.draw(mWindow);
+    for (auto &ft : mFloating)
+        mWindow.draw(ft.text);
+
     mWindow.draw(mHud);
+    if (mGameOver)
+        mWindow.draw(mGameOverText);
 
     mWindow.display();
+}
+void Game::killPlayer()
+{
+    // Si ya está en Game Over o invulnerable, no hacer nada
+    if (mGameOver)
+        return;
+    if (mInvuln)
+        return;
+
+    // Quitar una vida
+    mLives--;
+
+    // ¿Se acabaron las vidas?
+    if (mLives <= 0)
+    {
+        mLives = 0;
+        mGameOver = true;
+
+        // Actualiza HUD
+        mHud.setString(
+            "SCORE: " + std::to_string(mScore) +
+            "   LIVES: " + std::to_string(mLives));
+
+        return; // ❗ NO respawn, NO invulnerabilidad
+    }
+
+    // --- TODAVÍA HAY VIDAS: RESPAWN NORMAL ---
+    mPlayer.setPosition(mSpawnPos);
+
+    mInvuln = true;
+    mInvulnLeft = sf::seconds(1.2f);
+
+    // Actualiza HUD
+    mHud.setString(
+        "SCORE: " + std::to_string(mScore) +
+        "   LIVES: " + std::to_string(mLives));
+}
+
+void Game::updateInvuln(sf::Time dt)
+{
+    if (!mInvuln)
+        return;
+
+    mInvulnLeft -= dt;
+    if (mInvulnLeft <= sf::Time::Zero)
+    {
+        mInvuln = false;
+        mInvulnLeft = sf::Time::Zero;
+    }
+}
+void Game::resetGame()
+{
+    mScore = 0;
+    mLives = 3;
+    mGameOver = false;
+
+    mInvuln = false;
+    mInvulnLeft = sf::Time::Zero;
+
+    mPlayer.setPosition(mSpawnPos);
+
+    mHud.setString("SCORE: " + std::to_string(mScore) + "   LIVES: " + std::to_string(mLives));
+
+    // respawnea ingredientes
+    sf::FloatRect pb = mPlayer.getBounds();
+    int ptx = int((pb.left + pb.width * 0.5f)) / Level::TILE;
+    int pty = int((pb.top + pb.height) + 1.f) / Level::TILE;
+
+    for (auto &ing : mIngredients)
+        ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
 }
