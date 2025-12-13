@@ -38,6 +38,7 @@ sf::Vector2i Game::randomSpawnSpot(int tilesWide, int avoidTx, int avoidTy)
     // fallback: spawnea seguro en una plataforma conocida
     return {1, 2};
 }
+
 void Game::spawnFloatingText(const std::string &s, sf::Vector2f pos)
 {
     FloatingText ft;
@@ -144,18 +145,28 @@ Game::Game()
             ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
         }
     }
+
+    // =========================
+    // ENEMIES (4) - FIX REAL
+    // =========================
     mEnemies.clear();
-    mEnemies.emplace_back();
-    mEnemies.emplace_back();
+    mEnemies.resize(4);
 
     if (!mEnemies[0].loadFromFile("assets/textures/enemy1.png"))
-        std::cerr << "ERROR cargando enemy.png\n";
+        std::cerr << "ERROR cargando enemy1.png\n";
     if (!mEnemies[1].loadFromFile("assets/textures/enemy2.png"))
-        std::cerr << "ERROR cargando enemy.png\n";
+        std::cerr << "ERROR cargando enemy2.png\n";
+    if (!mEnemies[2].loadFromFile("assets/textures/enemy1.png"))
+        std::cerr << "ERROR cargando enemy1.png\n";
+    if (!mEnemies[3].loadFromFile("assets/textures/enemy2.png"))
+        std::cerr << "ERROR cargando enemy2.png\n";
 
-    // ponlos en plataformas (usa filas de plataforma)
-    mEnemies[0].setPosition({4.f * Level::TILE, 5.f * Level::TILE});
-    mEnemies[1].setPosition({16.f * Level::TILE, 11.f * Level::TILE});
+    // Spawns alineados a plataformas (filas: 2,5,8,11,14)
+    mEnemies[0].setPositionTile(4, 5);
+    mEnemies[1].setPositionTile(16, 11);
+    mEnemies[2].setPositionTile(2, 8);
+    mEnemies[3].setPositionTile(20, 14);
+    // =========================
 
     mLives = 3;
     mScore = 0;
@@ -233,6 +244,7 @@ void Game::update(sf::Time dt)
             ing.setTilePos(randomSpawnSpot(ing.tilesWide(), ptx, pty));
         }
     }
+
     // --- UPDATE FLOATING TEXTS ---
     float ds = dt.asSeconds();
     for (auto &ft : mFloating)
@@ -280,8 +292,8 @@ void Game::render()
             mPlayer.draw(mWindow);
     }
 
-    for (auto& e : mEnemies)
-    e.draw(mWindow);
+    for (auto &e : mEnemies)
+        e.draw(mWindow);
 
     mPlayer.draw(mWindow);
     for (auto &ft : mFloating)
@@ -293,6 +305,7 @@ void Game::render()
 
     mWindow.display();
 }
+
 void Game::killPlayer()
 {
     // Si ya está en Game Over o invulnerable, no hacer nada
@@ -342,6 +355,7 @@ void Game::updateInvuln(sf::Time dt)
         mInvulnLeft = sf::Time::Zero;
     }
 }
+
 void Game::resetGame()
 {
     mScore = 0;
